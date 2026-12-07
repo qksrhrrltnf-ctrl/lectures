@@ -38,7 +38,10 @@
     }).join('') || '<p class="empty">지금 열려 있는 자료가 없습니다.</p>';
   }
   async function poll() {
-    try { state = await get(cat.raw_state); } catch (_) { try { state = await get('state.json'); } catch (__) {} }
+    /* 저장소 원본(raw)은 ?t=를 무시하고 5분까지 캐시하고, Pages 사본은 커밋 뒤 20~60초에 새로 만들어진다. 둘 다 읽어 updated가 최근인 쪽을 쓴다. */
+    const r = await Promise.allSettled([get(cat.raw_state), get('state.json')]);
+    const ok = r.filter(x => x.status === 'fulfilled').map(x => x.value).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+    if (ok.length) state = ok[0];
     $('#live').classList.toggle('ok', !!state);
     $('#live').lastChild.textContent = state ? '상태 실시간 반영' : '상태를 읽지 못함';
     draw();

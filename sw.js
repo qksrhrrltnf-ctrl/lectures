@@ -31,7 +31,10 @@ async function kdel(slug) {
 async function state() {
   if (stCache && Date.now() - stAt < ST_TTL) return stCache;
   const get = u => fetch(u + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); });
-  try { stCache = await get(RAW_STATE); } catch (_) { try { stCache = await get(ROOT + 'state.json'); } catch (__) { /* 네트워크가 끊기면 마지막 값을 쓴다 */ } }
+  /* 저장소 원본(raw)은 ?t=를 무시하고 5분까지 캐시하고, Pages 사본은 커밋 뒤 20~60초에 새로 만들어진다. 둘 다 읽어 updated가 최근인 쪽을 쓴다. */
+  const r = await Promise.allSettled([get(RAW_STATE), get(ROOT + 'state.json')]);
+  const ok = r.filter(x => x.status === 'fulfilled').map(x => x.value).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+  if (ok.length) stCache = ok[0];   // 네트워크가 끊기면 마지막 값을 쓴다
   stAt = Date.now(); return stCache;
 }
 async function dec(key, buf) {

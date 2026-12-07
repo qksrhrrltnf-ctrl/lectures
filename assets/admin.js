@@ -11,6 +11,8 @@
   const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
   const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, '')), c => c.charCodeAt(0)));
   let codes = null, state = null, sha = null, busy = false, pub = null;
+  /* 저장소 원본(raw)은 ?t=를 무시하고 5분까지 캐시하고, Pages 사본은 커밋 뒤 20~60초에 새로 만들어진다. 둘 다 읽어 updated가 최근인 쪽을 쓴다. */
+  const live = async () => { const r = await Promise.allSettled([get(cat.raw_state), get('state.json')]); const ok = r.filter(x => x.status === 'fulfilled').map(x => x.value).sort((a, b) => String(b.updated).localeCompare(String(a.updated))); if (!ok.length) throw new Error('net'); return ok[0]; };
 
   const STATES = [['open', '공개', '코드 없이 누구나'], ['code', '연수 중', '입장 코드로'], ['locked', '닫힘', '카드만 보이고 못 엶'], ['hidden', '숨김', '목록에서 빠짐']];
 
@@ -19,7 +21,7 @@
       try { const r = await fetch(API + '?ref=main&t=' + Date.now(), { headers: hdr(), cache: 'no-store' }); if (!r.ok) throw new Error(r.status); const j = await r.json(); sha = j.sha; state = JSON.parse(unb64(j.content)); }
       catch (e) { log('저장소에서 상태를 읽지 못했습니다(' + e.message + '). 토큰 권한을 확인해 주십시오.'); state = null; }
     }
-    try { pub = await get(cat.raw_state); } catch (_) { try { pub = await get('state.json'); } catch (__) {} }
+    try { pub = await live(); } catch (_) {}
     if (!state) state = pub;
     draw();
   }
@@ -60,7 +62,7 @@
   async function watch(slug, k, t0) {
     for (let i = 0; i < 40; i++) {
       await new Promise(r => setTimeout(r, 6000));
-      try { pub = await get(cat.raw_state); } catch (_) { continue; }
+      try { pub = await live(); } catch (_) { continue; }
       if (((pub.s || {})[slug] || {}).st === k) { log(`${slug} → ${k}: 사이트에 반영됐습니다 (${Math.round((Date.now() - t0) / 1000)}초).`); draw(); return; }
     }
     log(`${slug}: 4분이 지나도 반영되지 않았습니다. 새로고침해 확인해 주십시오.`);
@@ -78,5 +80,5 @@
   $('#aPw').onkeydown = e => { if (e.key === 'Enter') $('#aPwB').click(); };
   $('#aTkB').onclick = () => { const v = $('#aTk').value.trim(); if (!v) return; localStorage.setItem(TK, v); $('#aTk').value = ''; log('토큰을 이 기기에 저장했습니다.'); load(); };
   $('#aTkD').onclick = () => { localStorage.removeItem(TK); log('토큰을 지웠습니다.'); state = null; load(); };
-  await load(); setInterval(() => { if (!document.hidden && !busy) get(cat.raw_state).then(p => { pub = p; draw(); }).catch(() => {}); }, 30000);
+  await load(); setInterval(() => { if (!document.hidden && !busy) live().then(p => { pub = p; draw(); }).catch(() => {}); }, 30000);
 })();

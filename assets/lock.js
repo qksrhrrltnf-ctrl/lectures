@@ -19,7 +19,10 @@
   async function getState() {
     const get = u => fetch(u + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); });
     let cat = null; try { cat = await get(ROOT + 'catalog.json'); } catch (_) {}
-    try { return await get(cat.raw_state); } catch (_) { try { return await get(ROOT + 'state.json'); } catch (__) { return null; } }
+    /* 저장소 원본(raw)은 ?t=를 무시하고 5분까지 캐시하고, Pages 사본은 커밋 뒤 20~60초에 새로 만들어진다. 둘 다 읽어 updated가 최근인 쪽을 쓴다. */
+    const r = await Promise.allSettled([cat ? get(cat.raw_state) : Promise.reject(), get(ROOT + 'state.json')]);
+    const ok = r.filter(x => x.status === 'fulfilled').map(x => x.value).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+    return ok[0] || null;
   }
   let man = null;
   async function manifest() { if (!man) { const r = await fetch('m.enc', { cache: 'no-cache' }); if (!r.ok) throw new Error('net'); man = await r.arrayBuffer(); } return man; }
