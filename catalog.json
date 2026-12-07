@@ -1,0 +1,68 @@
+{
+ "site": {
+  "title": "강의 자료실",
+  "lead": "연수에서 쓴 교안과 실습 도구를 한곳에 모았습니다. 연수 중에는 강사가 알려 준 코드로 엽니다.",
+  "maker": "반곡고 기술교사",
+  "owner": "qksrhrrltnf-ctrl",
+  "repo": "lectures"
+ },
+ "raw_state": "https://raw.githubusercontent.com/qksrhrrltnf-ctrl/lectures/main/state.json",
+ "lectures": [
+  {
+   "slug": "agent-school-work",
+   "kind": "deck",
+   "title": "AI 에이전트에게 학교 일 맡기기",
+   "sub": "Google Antigravity · 계획을 받고, 승인하고, 검증하기",
+   "date": "2026-12",
+   "tags": [
+    "AI 에이전트",
+    "교안",
+    "실습 파일"
+   ],
+   "color": "#c8ff3e",
+   "href": "l/agent-school-work/",
+   "download": "l/agent-school-work/?next=실습파일.zip"
+  },
+  {
+   "slug": "physical-ai-lab",
+   "kind": "link",
+   "title": "피지컬AI 실습실",
+   "sub": "시뮬레이션에서 직접 학습시키고 로봇으로 옮기기 직전까지",
+   "date": "2026-11",
+   "tags": [
+    "피지컬AI",
+    "로봇",
+    "실습 도구"
+   ],
+   "color": "#5fd4ff",
+   "url": "https://qksrhrrltnf-ctrl.github.io/physical-ai-lab/"
+  },
+  {
+   "slug": "anatomy-casebook",
+   "kind": "link",
+   "title": "Anatomy 교육용 사례집",
+   "sub": "아이소메트릭 해부도 9종과 인터랙티브 한국어 교육판",
+   "date": "2026-11",
+   "tags": [
+    "시각화",
+    "사례집"
+   ],
+   "color": "#9b7bff",
+   "url": "https://qksrhrrltnf-ctrl.github.io/anatomy-casebook/"
+  },
+  {
+   "slug": "chopstick-structure-lab",
+   "kind": "link",
+   "title": "나무젓가락 구조 실험실",
+   "sub": "2D·3D 트러스를 설계하고 하중을 걸어 보는 수업 도구",
+   "date": "2026-09",
+   "tags": [
+    "공학",
+    "시뮬레이션",
+    "실습 도구"
+   ],
+   "color": "#ff5b3a",
+   "url": "https://qksrhrrltnf-ctrl.github.io/chopstick-structure-lab/"
+  }
+ ]
+}

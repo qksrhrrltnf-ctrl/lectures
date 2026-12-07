@@ -1,0 +1,18 @@
+{
+ "v": 1,
+ "s": {
+  "agent-school-work": {
+   "st": "locked"
+  },
+  "physical-ai-lab": {
+   "st": "open"
+  },
+  "anatomy-casebook": {
+   "st": "open"
+  },
+  "chopstick-structure-lab": {
+   "st": "open"
+  }
+ },
+ "updated": "2026-12-07T12:37:55+00:00"
+}

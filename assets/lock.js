@@ -1,0 +1,75 @@
+/* 강의 잠금 화면: 상태를 읽고, 입장 코드로 열쇠를 만들어 IndexedDB에 넣은 뒤 강의(app/)로 보낸다. */
+(async () => {
+  const L = window.LECT, $ = s => document.querySelector(s);
+  const ROOT = new URL('../../', location.href).pathname;
+  const box = $('#lkBox'), next = new URLSearchParams(location.search).get('next') || '';
+  document.documentElement.style.setProperty('--accent', L.color || '#c8ff3e');
+  $('#lkSub').textContent = L.sub || '';
+  const msg = (h, cls) => { box.innerHTML = `<p class="lk-msg ${cls || ''}">${h}</p>`; };
+  if (!('serviceWorker' in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB) {
+    msg('이 브라우저에서는 열 수 없습니다. 크롬이나 엣지 최신판으로 열어 주십시오. (시크릿 창에서는 열리지 않을 수 있습니다)', 'bad'); return;
+  }
+  const reg = navigator.serviceWorker.register(ROOT + 'sw.js', { scope: ROOT }).catch(() => null);
+
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('lecture-keys', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const kput = async (k) => { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put({ key: k, at: Date.now() }, L.slug); t.oncomplete = res; t.onerror = () => rej(t.error); }); };
+  const kget = async () => { const db = await idb(); return new Promise(res => { const q = db.transaction('k').objectStore('k').get(L.slug); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); };
+  const kdel = async () => { const db = await idb(); return new Promise(res => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').delete(L.slug); t.oncomplete = res; t.onerror = res; }); };
+
+  async function getState() {
+    const get = u => fetch(u + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); });
+    let cat = null; try { cat = await get(ROOT + 'catalog.json'); } catch (_) {}
+    try { return await get(cat.raw_state); } catch (_) { try { return await get(ROOT + 'state.json'); } catch (__) { return null; } }
+  }
+  let man = null;
+  async function manifest() { if (!man) { const r = await fetch('m.enc', { cache: 'no-cache' }); if (!r.ok) throw new Error('net'); man = await r.arrayBuffer(); } return man; }
+  async function tryKey(key) {
+    const b = new Uint8Array(await manifest());
+    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
+    return key;
+  }
+  async function fromCode(code) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+    const salt = Uint8Array.from(atob(L.salt), c => c.charCodeAt(0));
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: L.iter }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    return tryKey(key);
+  }
+  async function enter(key) {
+    await kput(key);
+    msg('여는 중…');
+    await reg; await navigator.serviceWorker.ready;
+    const p = next ? next.split('/').map(encodeURIComponent).join('/') : '';
+    if (/\.(zip|hwpx?|docx?|xlsx?|pptx?|pdf)$/i.test(next)) {
+      location.href = 'app/' + p;
+      box.innerHTML = `<p class="lk-msg ok">내려받기를 시작했습니다.</p><p class="lk-note"><a href="app/">교안 열기 →</a> · <a href="../../">자료실로 →</a></p>`;
+      return;
+    }
+    location.replace('app/' + p);
+  }
+
+  const st = await getState();
+  const s = st && st.s ? st.s[L.slug] : null;
+  if (st && (!s || s.st === 'locked' || s.st === 'hidden')) {
+    await kdel();
+    msg('지금은 닫혀 있습니다.<br><small>연수 때 강사가 열어 드립니다.</small>', 'shut'); return;
+  }
+  // 이미 이 브라우저에 열쇠가 있으면 그대로 들어간다
+  const had = await kget();
+  if (had) { try { await tryKey(had.key); return enter(had.key); } catch (_) { await kdel(); } }
+  if (s && s.st === 'open' && s.code) {
+    msg('여는 중…');
+    try { return enter(await fromCode(s.code)); } catch (_) { msg('열지 못했습니다. 잠시 뒤 새로고침해 주십시오.', 'bad'); return; }
+  }
+  // 코드 입력
+  box.innerHTML = `<form class="lk-form" id="lkF" autocomplete="off">
+    <label for="lkC">입장 코드</label>
+    <div class="lk-row"><input id="lkC" inputmode="numeric" maxlength="12" placeholder="강사가 알려 준 코드" autofocus><button type="submit">열기</button></div>
+    <p class="lk-err" id="lkE"></p></form>
+    <p class="lk-note">코드를 한 번 넣으면 이 브라우저에서는 다시 묻지 않습니다. 연수가 끝나 닫히면 저절로 잠깁니다.</p>`;
+  $('#lkF').onsubmit = async e => {
+    e.preventDefault(); const c = $('#lkC').value.trim(); if (!c) return;
+    const b = $('#lkF button'); b.disabled = true; b.textContent = '확인 중…'; $('#lkE').textContent = '';
+    try { const k = await fromCode(c); enter(k); }
+    catch (err) { b.disabled = false; b.textContent = '열기'; $('#lkE').textContent = String(err && err.message) === 'net' ? '파일을 받지 못했습니다. 인터넷을 확인해 주십시오.' : '코드가 맞지 않습니다.'; $('#lkC').select(); }
+  };
+})();
