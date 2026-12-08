@@ -53,6 +53,7 @@ button,input{font:inherit;color:inherit}
 
 /* ===== 잠금 화면 ===== */
 .lockpage{display:grid;place-items:center;padding:30px;background:radial-gradient(900px 500px at 50% -10%,color-mix(in srgb,var(--accent) 16%,transparent),transparent 70%),var(--ink)}
+.lockpage{grid-template-columns:minmax(0,1fr)}
 .lk{width:min(640px,100%)}
 .lk-back{display:inline-block;color:var(--mute);font-size:15px;margin-bottom:40px}.lk-back:hover{color:var(--paper)}
 .lk-kick{font:700 13px/1 "P";letter-spacing:.32em;color:var(--accent);margin-bottom:18px}
