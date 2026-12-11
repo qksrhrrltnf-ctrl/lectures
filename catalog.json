@@ -9,6 +9,20 @@
  "raw_state": "https://raw.githubusercontent.com/qksrhrrltnf-ctrl/lectures/main/state.json",
  "lectures": [
   {
+   "slug": "arduino-ai-3h",
+   "kind": "deck",
+   "title": "아두이노 센서 + AI 3차시",
+   "sub": "센서 12종을 AI와 함께 작동시키고, 데이터의 결측·이상값 찾기",
+   "date": "2026-12",
+   "tags": [
+    "아두이노",
+    "센서",
+    "교안"
+   ],
+   "color": "#ffb020",
+   "href": "l/arduino-ai-3h/"
+  },
+  {
    "slug": "agent-school-work",
    "kind": "deck",
    "title": "AI 에이전트에게 학교 일 맡기기",
