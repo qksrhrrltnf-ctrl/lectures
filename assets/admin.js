@@ -77,7 +77,7 @@
 
   async function change(slug, k) {
     if (busy) return;
-    if (!token()) { log(adm ? '오른쪽 GitHub 토큰을 한 번 넣어 두십시오.' : 'PIN이나 관리 비밀번호로 먼저 여십시오.'); return; }
+    if (!token()) { log(adm ? 'GitHub 토큰 칸에 토큰을 한 번 넣어 두십시오.' : 'PIN이나 관리 비밀번호로 먼저 여십시오.'); return; }
     if (k === 'open' && cat.lectures.find(l => l.slug === slug).kind === 'deck' && !adm) { log('「공개」는 입장 코드를 상태 파일에 적어 코드 없이 열리게 합니다. 관리 비밀번호를 먼저 넣어 주십시오.'); $('#aPw').focus(); return; }
     lockUi(true);
     try {
@@ -114,7 +114,7 @@
   async function setCode(slug, code) {
     if (busy) return;
     if (!/^[A-Za-z0-9]{4,12}$/.test(code)) { log('입장 코드는 영문·숫자 4~12자로 정해 주십시오.'); return; }
-    if (!token()) { log('코드를 바꾸려면 오른쪽 GitHub 토큰을 한 번 넣어 두십시오.'); return; }
+    if (!token()) { log('코드를 바꾸려면 GitHub 토큰 칸에 토큰을 한 번 넣어 두십시오.'); return; }
     if (code === adm.codes[slug]) { editing = null; draw(); return; }
     lockUi(true);
     try {
@@ -186,7 +186,7 @@
   }
   function afterLogin() {
     $('#aPinBox').hidden = true; $('#aPwBox').hidden = true; $('#aTkBox').hidden = !!token();
-    $('#aWho').hidden = false; $('#aWho').innerHTML = `<b>관리 중</b><span>${token() ? '상태와 입장 코드를 바꿀 수 있습니다.' : '상태·코드를 바꾸려면 오른쪽에 GitHub 토큰을 한 번 넣어 두십시오.'}</span><button class="g" id="aOut">나가기</button>`;
+    $('#aWho').hidden = false; $('#aWho').innerHTML = `<b>관리 중</b><span>${token() ? '상태와 입장 코드를 바꿀 수 있습니다.' : '상태·코드를 바꾸려면 GitHub 토큰 칸에 토큰을 한 번 넣어 두십시오.'}</span><button class="g" id="aOut">나가기</button>`;
     $('#aOut').onclick = () => location.reload();
     log(adm.cks ? '열었습니다. 코드를 누르면 복사되고, 「코드 바꾸기」로 바꿀 수 있습니다.' : '열었습니다. 코드를 바꾸려면 PC에서 hub.py build·push를 한 번 해 주십시오.');
     load();
