@@ -16,9 +16,10 @@
   const kget = async () => { const db = await idb(); return new Promise(res => { const q = db.transaction('k').objectStore('k').get(L.slug); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); };
   const kdel = async () => { const db = await idb(); return new Promise(res => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').delete(L.slug); t.oncomplete = res; t.onerror = res; }); };
 
+  const get = u => fetch(u + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); });
+  let cat = null;
   async function getState() {
-    const get = u => fetch(u + '?t=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.json(); });
-    let cat = null; try { cat = await get(ROOT + 'catalog.json'); } catch (_) {}
+    try { cat = await get(ROOT + 'catalog.json'); } catch (_) {}
     /* 저장소 원본(raw)은 ?t=를 무시하고 5분까지 캐시하고, Pages 사본은 커밋 뒤 20~60초에 새로 만들어진다. 둘 다 읽어 updated가 최근인 쪽을 쓴다. */
     const r = await Promise.allSettled([cat ? get(cat.raw_state) : Promise.reject(), get(ROOT + 'state.json')]);
     const ok = r.filter(x => x.status === 'fulfilled').map(x => x.value).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
@@ -31,11 +32,27 @@
     await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
     return key;
   }
+  /* k.json: 입장 코드로 감싼 내용 열쇠. 관리 페이지가 코드를 바꾸면 이 파일만 바뀐다.
+     Pages 사본과 저장소 원본(raw) 둘 다 읽어, 새 코드는 바로 되고 옛 코드는 캐시가 풀리는 몇 분 뒤 막히게 한다. */
+  async function wraps() {
+    const us = ['k.json']; if (cat && cat.raw_state) us.push(cat.raw_state.replace(/state\.json$/, `l/${L.slug}/k.json`));
+    const r = await Promise.allSettled(us.map(get)), seen = new Set();
+    const ok = r.filter(x => x.status === 'fulfilled').map(x => x.value).sort((a, b) => String(b.at).localeCompare(String(a.at))).filter(k => !seen.has(k.w) && seen.add(k.w));
+    if (!ok.length) throw new Error('net');
+    return ok;
+  }
+  const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   async function fromCode(code) {
     const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
-    const salt = Uint8Array.from(atob(L.salt), c => c.charCodeAt(0));
-    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: L.iter }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    return tryKey(key);
+    for (const k of await wraps()) {
+      let raw;
+      try {
+        const kek = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(k.salt), iterations: k.iter }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+        const w = bytes(k.w); raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: w.slice(0, 12) }, kek, w.slice(12));
+      } catch (_) { continue; }   // 이 코드로 감싼 것이 아님
+      return tryKey(await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']));
+    }
+    throw new Error('code');
   }
   async function enter(key) {
     await kput(key);
