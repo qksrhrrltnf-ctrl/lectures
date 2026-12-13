@@ -2,7 +2,7 @@
  "v": 1,
  "s": {
   "agent-school-work": {
-   "st": "code"
+   "st": "locked"
   },
   "physical-ai-lab": {
    "st": "locked"
@@ -17,5 +17,5 @@
    "st": "code"
   }
  },
- "updated": "2026-12-13T08:53:50.321Z"
+ "updated": "2026-12-13T08:55:18.837Z"
 }
