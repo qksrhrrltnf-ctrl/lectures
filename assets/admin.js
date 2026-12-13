@@ -55,12 +55,14 @@
       const cur = (S[l.slug] || {}).st || 'locked', live = (P[l.slug] || {}).st;
       const opts = l.kind === 'link' ? STATES.filter(x => x[0] !== 'code') : STATES;
       return `<div class="adm-row" style="--c:${esc(l.color || '#c8ff3e')}" data-slug="${esc(l.slug)}">
-        <div class="adm-info"><b>${esc(l.title)}</b><span>${esc(l.date)} · ${esc(l.slug)}${live && live !== cur ? ` · <em>사이트 반영 기다리는 중 (지금 ${esc(live)})</em>` : ''}</span></div>
+        <div class="adm-info"><b>${esc(l.title)}</b><span>${esc(l.date)} · ${esc(l.slug)}${live && live !== cur ? ` · <em>사이트 반영 기다리는 중 (지금 ${esc(live)})</em>` : ''}</span>${adm && adm.rooms && adm.rooms[l.slug] ? `<button class="whob" data-who="${esc(l.slug)}">${whoOpen.has(l.slug) ? '접속 학생 접기 ▲' : '접속 학생 보기 ▼'}</button>` : ''}</div>
         ${codeCell(l)}
         <div class="seg">${opts.map(([k, t, d]) => `<button class="${k === cur ? 'on' : ''}" data-s="${l.slug}" data-k="${k}" title="${d}">${t}</button>`).join('')}</div>
         ${l.kind === 'deck' ? `<a class="open" href="${esc(l.href)}" target="_blank">열어 보기 ↗</a>` : `<a class="open" href="${esc(l.url)}" target="_blank">↗</a>`}
-      </div>`;
+      </div>${whoOpen.has(l.slug) ? `<div class="adm-who" data-whop="${esc(l.slug)}">${whoHtml(l.slug)}</div>` : ''}`;
     }).join('');
+    $('#aList').querySelectorAll('[data-who]').forEach(b => b.onclick = () => { const s = b.dataset.who; if (whoOpen.has(s)) whoOpen.delete(s); else { whoOpen.add(s); whoWatch(s); } draw(); });
+    whoBind();
     $('#aList').querySelectorAll('.seg button').forEach(b => b.onclick = () => change(b.dataset.s, b.dataset.k));
     $('#aList').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => log('코드를 복사했습니다.')));
     $('#aList').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = b.dataset.edit; draw(); const i = $('#cIn'); i.focus(); i.select(); });
@@ -74,6 +76,92 @@
     }
   }
   function lockUi(on) { busy = on; document.body.classList.toggle('busy', on); }
+
+  /* ---------- 접속 학생 명단 ----------
+     학생 교안(화면 맞추기)이 중계 서버에 학번마다 한 칸씩 남긴 보관 메시지를 읽는다. 학번은 명단 열쇠(admin.json의 att)로만 풀린다. */
+  const whoOpen = new Set(), who = {}, conns = {};
+  let attKey = null, whoClear = null;
+  const pk = (h, parts) => { let n = 0; for (const p of parts) n += p.length; const len = []; let r = n; do { let d = r % 128; r = Math.floor(r / 128); if (r) d |= 128; len.push(d); } while (r); const o = new Uint8Array(1 + len.length + n); o[0] = h; o.set(len, 1); let at = 1 + len.length; for (const p of parts) { o.set(p, at); at += p.length; } return o; };
+  const s16 = s => { const b = new TextEncoder().encode(s), o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; };
+  function mqConn(url, filter, onPub) {   // 중계 서버 하나에 붙어 filter를 구독(끊기면 다시 붙음)
+    const me = { ws: null, up: false, stop: false };
+    const open = () => {
+      if (me.stop) return;
+      let buf = new Uint8Array(0); const w = new WebSocket(url, 'mqtt'); me.ws = w; w.binaryType = 'arraybuffer';
+      w.onopen = () => w.send(pk(0x10, [s16('MQTT'), Uint8Array.of(4, 2, 0, 60), s16('lhadm' + Math.random().toString(36).slice(2, 10))]));
+      w.onmessage = ev => {
+        const a = new Uint8Array(ev.data), m = new Uint8Array(buf.length + a.length); m.set(buf); m.set(a, buf.length); buf = m;
+        for (;;) {
+          if (buf.length < 2) return;
+          let i = 1, mul = 1, len = 0, d; do { if (i >= buf.length) return; d = buf[i++]; len += (d & 127) * mul; mul *= 128; } while (d & 128);
+          if (buf.length < i + len) return;
+          const h = buf[0], body = buf.slice(i, i + len); buf = buf.slice(i + len);
+          if (h >> 4 === 2) { me.up = true; w.send(pk(0x82, [Uint8Array.of(0, 1), s16(filter), Uint8Array.of(0)])); }
+          else if (h >> 4 === 3) { const tl = (body[0] << 8) | body[1], at = 2 + tl + ((h & 6) ? 2 : 0); onPub(new TextDecoder().decode(body.subarray(2, 2 + tl)), body.subarray(at)); }
+        }
+      };
+      w.onclose = () => { me.up = false; if (!me.stop) setTimeout(open, 3000); };
+      w.onerror = () => { try { w.close(); } catch (_) {} };
+    };
+    me.clear = t => { if (me.up) try { me.ws.send(pk(0x31, [s16(t)])); } catch (_) {} };   // 빈 보관 메시지 = 그 칸 지우기
+    setInterval(() => { if (me.up) try { me.ws.send(Uint8Array.of(0xC0, 0)); } catch (_) {} }, 25000);
+    open(); return me;
+  }
+  async function whoOpenMsg(bytes) {
+    const m = JSON.parse(new TextDecoder().decode(bytes));
+    const k = await crypto.subtle.deriveKey({ name: 'ECDH', public: await crypto.subtle.importKey('raw', bytes0(m.p), { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, attKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const b = bytes0(m.e); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, k, b.slice(12))));
+  }
+  const bytes0 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let whoT = 0;
+  async function whoWatch(slug) {
+    if (conns[slug] || !adm || !adm.rooms || !adm.att) return;
+    if (!attKey) attKey = await crypto.subtle.importKey('pkcs8', bytes(adm.att), { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+    who[slug] = who[slug] || new Map();
+    conns[slug] = adm.brokers.map(u => mqConn(u, `lecthub/${adm.rooms[slug]}/w/+`, async (t, b) => {
+      const M = who[slug];
+      if (!b.length) { M.delete(t); } else {
+        if (b.length > 2000) return;
+        let r; try { r = await whoOpenMsg(b); } catch (_) { return; }
+        if (!r || typeof r.t !== 'number') return;
+        const old = M.get(t); if (old && old.t >= r.t) return;   // 두 중계 서버 가운데 더 최근 것
+        M.set(t, { id: String(r.id || '').slice(0, 12), t0: +r.t0 || r.t, t: r.t, st: String(r.st || ''), f: !!r.f });
+      }
+      clearTimeout(whoT); whoT = setTimeout(whoPaint, 200);
+    }));
+  }
+  const hm = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  function whoState(r) {
+    if (r.st === 'left' || Date.now() - r.t > 150000) return ['gone', '나감'];
+    if (r.st === 'away') return ['away', '다른 창'];
+    if (r.st === 'wander') return ['wander', '다른 쪽'];
+    return ['ok', r.f ? '보는 중(따라가는 중)' : '보는 중'];
+  }
+  function whoRows(slug) { return [...((who[slug] || new Map()).entries())].map(([t, r]) => ({ t: t, ...r, s: whoState(r) })).sort((a, b) => String(a.id).localeCompare(String(b.id), 'ko', { numeric: true })); }
+  function whoHtml(slug) {
+    const rows = whoRows(slug), on = rows.filter(r => r.s[0] !== 'gone').length, away = rows.filter(r => r.s[0] === 'away').length;
+    const live = (conns[slug] || []).some(c => c.up);
+    return `<div class="who-h"><b>접속 학생 ${rows.length}명</b><span>지금 ${on}명${away ? ` · <em>${away}명 다른 창</em>` : ''}${live ? '' : ' · 중계 서버에 붙는 중…'}</span>
+      <button class="g" data-csv="${esc(slug)}">CSV 내려받기</button><button class="g" data-clr="${esc(slug)}">${whoClear === slug ? '한 번 더 누르면 비웁니다' : '명단 비우기'}</button></div>` +
+      (rows.length ? `<table><tr><th>학번</th><th>지금</th><th>처음 접속</th><th>마지막 소식</th></tr>${rows.map(r => `<tr class="${r.s[0]}"><td>${esc(r.id || '(학번 없음)')}</td><td>${r.s[1]}</td><td>${hm(r.t0)}</td><td>${hm(r.t)}</td></tr>`).join('')}</table>`
+        : '<p class="who-e">아직 기록이 없습니다. 학생이 학번을 넣고 교안을 열면 여기에 나타납니다(1분 안).</p>');
+  }
+  function whoPaint() { whoOpen.forEach(s => { const el = document.querySelector(`[data-whop="${s}"]`); if (el) { el.innerHTML = whoHtml(s); } }); whoBind(); }
+  function whoBind() {
+    document.querySelectorAll('[data-csv]').forEach(b => b.onclick = () => {
+      const s = b.dataset.csv, rows = whoRows(s);
+      const csv = '﻿학번,지금,처음 접속,마지막 소식\n' + rows.map(r => [r.id, r.s[1], hm(r.t0), hm(r.t)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `${s}-접속학생-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    });
+    document.querySelectorAll('[data-clr]').forEach(b => b.onclick = () => {
+      const s = b.dataset.clr;
+      if (whoClear !== s) { whoClear = s; whoPaint(); setTimeout(() => { if (whoClear === s) { whoClear = null; whoPaint(); } }, 4000); return; }
+      whoClear = null; const M = who[s] || new Map();
+      M.forEach((_, t) => (conns[s] || []).forEach(c => c.clear(t))); M.clear();
+      log(`${s}: 접속 학생 명단을 비웠습니다.`); whoPaint();
+    });
+  }
+  setInterval(() => { if (whoOpen.size) whoPaint(); }, 15000);
 
   async function change(slug, k) {
     if (busy) return;

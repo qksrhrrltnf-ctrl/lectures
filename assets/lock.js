@@ -67,28 +67,51 @@
     location.replace('app/' + p);
   }
 
+  /* 학번: 학번을 받는 강의(L.sid)면 이 브라우저에 기억해 두고, 교안의 화면 맞추기가 교사에게 암호화해 알린다.
+     잘못 넣었으면 주소 끝에 ?sid 를 붙여 열면 다시 묻는다. */
+  const SID = 'lecture-student-id', SID_RE = /^[0-9A-Za-z가-힣]{1,12}$/;
+  const sid = () => { try { return localStorage.getItem(SID) || ''; } catch (_) { return ''; } };
+  const needSid = () => L.sid && (!sid() || new URLSearchParams(location.search).has('sid'));
+  const sidRow = () => L.sid ? `<label for="lkS">학번</label><div class="lk-row"><input id="lkS" maxlength="12" placeholder="예: 10305" value="${sid().replace(/"/g, '')}" autocomplete="off"></div>` : '';
+  function takeSid() {   // 학번 칸 확인·저장. 틀리면 false
+    if (!L.sid) return true;
+    const v = $('#lkS').value.trim();
+    if (!SID_RE.test(v)) { $('#lkE').textContent = '학번을 숫자·글자로 12자 안에서 넣어 주십시오(빈칸 없이).'; $('#lkS').focus(); return false; }
+    try { localStorage.setItem(SID, v); } catch (_) {}
+    return true;
+  }
+  function askSid(go) {
+    box.innerHTML = `<form class="lk-form" id="lkF" autocomplete="off">${sidRow()}<p class="lk-err" id="lkE"></p><div class="lk-row"><button type="submit">들어가기</button></div></form>`;
+    $('#lkS').focus();
+    $('#lkF').onsubmit = e => { e.preventDefault(); if (takeSid()) go(); };
+  }
+
   const st = await getState();
   const s = st && st.s ? st.s[L.slug] : null;
   if (st && (!s || s.st === 'locked' || s.st === 'hidden')) {
     await kdel();
     msg('지금은 닫혀 있습니다.<br><small>연수 때 강사가 열어 드립니다.</small>', 'shut'); return;
   }
-  // 이미 이 브라우저에 열쇠가 있으면 그대로 들어간다
+  // 이미 이 브라우저에 열쇠가 있으면 그대로 들어간다(학번이 없으면 학번만 묻는다)
   const had = await kget();
-  if (had) { try { await tryKey(had.key); return enter(had.key); } catch (_) { await kdel(); } }
+  if (had) { try { await tryKey(had.key); return needSid() ? askSid(() => enter(had.key)) : enter(had.key); } catch (_) { await kdel(); } }
   if (s && s.st === 'open' && s.code) {
-    msg('여는 중…');
-    try { return enter(await fromCode(s.code)); } catch (_) { msg('열지 못했습니다. 잠시 뒤 새로고침해 주십시오.', 'bad'); return; }
+    const go = async () => { msg('여는 중…'); try { await enter(await fromCode(s.code)); } catch (_) { msg('열지 못했습니다. 잠시 뒤 새로고침해 주십시오.', 'bad'); } };
+    return needSid() ? askSid(go) : go();
   }
   // 코드 입력
   box.innerHTML = `<form class="lk-form" id="lkF" autocomplete="off">
+    ${sidRow()}
     <label for="lkC">입장 코드</label>
-    <div class="lk-row"><input id="lkC" inputmode="numeric" maxlength="12" placeholder="강사가 알려 준 코드" autofocus><button type="submit">열기</button></div>
+    <div class="lk-row"><input id="lkC" inputmode="numeric" maxlength="12" placeholder="강사가 알려 준 코드"><button type="submit">열기</button></div>
     <p class="lk-err" id="lkE"></p></form>
     <p class="lk-note">코드를 한 번 넣으면 이 브라우저에서는 다시 묻지 않습니다. 연수가 끝나 닫히면 저절로 잠깁니다.</p>`;
+  (L.sid && !sid() ? $('#lkS') : $('#lkC')).focus();
   $('#lkF').onsubmit = async e => {
-    e.preventDefault(); const c = $('#lkC').value.trim(); if (!c) return;
-    const b = $('#lkF button'); b.disabled = true; b.textContent = '확인 중…'; $('#lkE').textContent = '';
+    e.preventDefault(); $('#lkE').textContent = '';
+    if (!takeSid()) return;
+    const c = $('#lkC').value.trim(); if (!c) { $('#lkC').focus(); return; }
+    const b = $('#lkF button'); b.disabled = true; b.textContent = '확인 중…';
     try { const k = await fromCode(c); enter(k); }
     catch (err) { b.disabled = false; b.textContent = '열기'; $('#lkE').textContent = String(err && err.message) === 'net' ? '파일을 받지 못했습니다. 인터넷을 확인해 주십시오.' : '코드가 맞지 않습니다.'; $('#lkC').select(); }
   };
