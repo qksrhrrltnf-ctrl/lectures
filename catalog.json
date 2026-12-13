@@ -4,7 +4,11 @@
   "lead": "연수에서 쓴 교안과 실습 도구를 한곳에 모았습니다. 연수 중에는 강사가 알려 준 코드로 엽니다.",
   "maker": "반곡고 기술교사",
   "owner": "qksrhrrltnf-ctrl",
-  "repo": "lectures"
+  "repo": "lectures",
+  "committer": {
+   "name": "qksrhrrltnf-ctrl",
+   "email": "229135646+qksrhrrltnf-ctrl@users.noreply.github.com"
+  }
  },
  "raw_state": "https://raw.githubusercontent.com/qksrhrrltnf-ctrl/lectures/main/state.json",
  "lectures": [

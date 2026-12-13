@@ -52,7 +52,7 @@
       const j = await r0.json(); sha = j.sha; state = JSON.parse(unb64(j.content));
       state.s[slug] = k === 'open' && codes && codes[slug] ? { st: k, code: codes[slug] } : { st: k };
       state.updated = new Date().toISOString();
-      const r = await fetch(API, { method: 'PUT', headers: hdr(), body: JSON.stringify({ message: `${slug} → ${k}`, content: b64(JSON.stringify(state, null, 1)), sha, branch: 'main' }) });
+      const r = await fetch(API, { method: 'PUT', headers: hdr(), body: JSON.stringify({ message: `${slug} → ${k}`, content: b64(JSON.stringify(state, null, 1)), sha, branch: 'main', ...(cat.site.committer ? { committer: cat.site.committer } : {}) }) });
       if (!r.ok) throw new Error((await r.json()).message || r.status);
       sha = (await r.json()).content.sha;
       log(`${slug} → ${k}: 저장소에 적었습니다. 사이트 반영을 기다립니다…`); draw(); watch(slug, k, Date.now());
