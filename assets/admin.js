@@ -7,7 +7,7 @@
   const get = u => fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
   const cat = await get('catalog.json');
   const REPO = `https://api.github.com/repos/${cat.site.owner}/${cat.site.repo}/contents/`;
-  const token = () => localStorage.getItem(TK) || '';
+  const token = () => (adm && adm.token) || localStorage.getItem(TK) || '';   // 토큰은 admin.json 안(관리 비밀번호로 잠김). 옛 방식(이 기기 저장)도 읽음
   const hdr = () => ({ Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
   const logs = []; const log = m => { logs.unshift(new Date().toLocaleTimeString('ko-KR') + '  ' + m); $('#aLog').textContent = logs.slice(0, 30).join('\n'); };
   const b64 = s => { const u = new TextEncoder().encode(s); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t); };
@@ -50,7 +50,6 @@
     return `<div class="cbox"><button class="code" data-copy="${esc(c)}" title="눌러서 복사">${esc(c || '—')}</button><button class="cchg" data-edit="${esc(l.slug)}">코드 바꾸기</button></div>`;
   }
   function draw() {
-    $('#aTkS').textContent = token() ? '저장됨 · 이 기기에서만 씀' : '상태·코드를 바꾸려면 · 이 기기에만 저장';
     const S = (state && state.s) || {}, P = (pub && pub.s) || {};
     $('#aList').innerHTML = cat.lectures.map(l => {
       const cur = (S[l.slug] || {}).st || 'locked', live = (P[l.slug] || {}).st;
@@ -78,7 +77,7 @@
 
   async function change(slug, k) {
     if (busy) return;
-    if (!token()) { log('GitHub 토큰을 먼저 저장해 주십시오.'); $('#aTk').focus(); return; }
+    if (!token()) { log(adm ? '오른쪽 GitHub 토큰을 한 번 넣어 두십시오.' : 'PIN이나 관리 비밀번호로 먼저 여십시오.'); return; }
     if (k === 'open' && cat.lectures.find(l => l.slug === slug).kind === 'deck' && !adm) { log('「공개」는 입장 코드를 상태 파일에 적어 코드 없이 열리게 합니다. 관리 비밀번호를 먼저 넣어 주십시오.'); $('#aPw').focus(); return; }
     lockUi(true);
     try {
@@ -115,7 +114,7 @@
   async function setCode(slug, code) {
     if (busy) return;
     if (!/^[A-Za-z0-9]{4,12}$/.test(code)) { log('입장 코드는 영문·숫자 4~12자로 정해 주십시오.'); return; }
-    if (!token()) { log('코드를 바꾸려면 GitHub 토큰을 먼저 저장해 주십시오.'); $('#aTk').focus(); return; }
+    if (!token()) { log('코드를 바꾸려면 오른쪽 GitHub 토큰을 한 번 넣어 두십시오.'); return; }
     if (code === adm.codes[slug]) { editing = null; draw(); return; }
     lockUi(true);
     try {
@@ -153,15 +152,80 @@
     log(`${slug}: 4분이 지나도 새 코드가 사이트에 반영되지 않았습니다. 잠시 뒤 새 코드로 직접 열어 확인해 주십시오.`);
   }
 
-  $('#aPwB').onclick = async () => {
+  /* 로그인: 관리 비밀번호(기기마다 처음 한 번) → 원하면 이 기기에 PIN으로 기억.
+     기억 = 관리 비밀번호를 PIN 열쇠로 한 번, 이 기기에서만 쓰는 꺼낼 수 없는 열쇠로 또 한 번 잠가 이 브라우저에 둔다.
+     공개 파일(admin.json)은 지금처럼 긴 관리 비밀번호로만 풀린다(PIN은 공개 파일과 상관없음). */
+  const PK = 'lecture-hub-pin', PF = 'lecture-hub-pin-fail';
+  const ddb = () => new Promise((res, rej) => { const r = indexedDB.open('lecture-hub-admin', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const dget = async () => { const db = await ddb(); return new Promise(res => { const q = db.transaction('k').objectStore('k').get('dev'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); };
+  const dput = async k => { const db = await ddb(); return new Promise((res, rej) => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put(k, 'dev'); t.oncomplete = res; t.onerror = () => rej(t.error); }); };
+  const gcm = async (key, data) => { const iv = crypto.getRandomValues(new Uint8Array(12)); const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data)); const o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return o; };
+  const ungcm = (key, b) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
+  const pinKey = async (pin, salt) => crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 300000 }, await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  async function remember(pw, pin) {
+    let dev = await dget();
+    if (!dev) { dev = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await dput(dev); }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const inner = await gcm(await pinKey(pin, salt), new TextEncoder().encode(pw));
+    localStorage.setItem(PK, JSON.stringify({ salt: tob64(salt), data: tob64(await gcm(dev, inner)) })); localStorage.removeItem(PF);
+  }
+  async function recall(pin) {
+    const s = JSON.parse(localStorage.getItem(PK) || 'null'), dev = await dget();
+    if (!s || !dev) throw new Error('none');
+    const inner = new Uint8Array(await ungcm(dev, bytes(s.data)));
+    return new TextDecoder().decode(await ungcm(await pinKey(pin, bytes(s.salt)), inner));
+  }
+  function forget() { localStorage.removeItem(PK); localStorage.removeItem(PF); }
+
+  async function unlock(pw) {
+    const a = await get('admin.json'); akey = await adminKey(pw, a); adm = await openAdmin(a);
+    // 옛 방식으로 이 기기에 저장해 둔 토큰이 있으면 저장소 쪽(admin.json)으로 옮긴다
+    if (!adm.token && localStorage.getItem(TK)) { try { await putToken(localStorage.getItem(TK)); } catch (e) { log('이 기기에 있던 토큰을 옮기지 못했습니다: ' + e.message); } }
+    if (adm.token) localStorage.removeItem(TK);
+    afterLogin();
+  }
+  function afterLogin() {
+    $('#aPinBox').hidden = true; $('#aPwBox').hidden = true; $('#aTkBox').hidden = !!token();
+    $('#aWho').hidden = false; $('#aWho').innerHTML = `<b>관리 중</b><span>${token() ? '상태와 입장 코드를 바꿀 수 있습니다.' : '상태·코드를 바꾸려면 오른쪽에 GitHub 토큰을 한 번 넣어 두십시오.'}</span><button class="g" id="aOut">나가기</button>`;
+    $('#aOut').onclick = () => location.reload();
+    log(adm.cks ? '열었습니다. 코드를 누르면 복사되고, 「코드 바꾸기」로 바꿀 수 있습니다.' : '열었습니다. 코드를 바꾸려면 PC에서 hub.py build·push를 한 번 해 주십시오.');
+    load();
+  }
+  /* 토큰을 관리 비밀번호로 잠가 admin.json 안에 넣는다(그 토큰으로 직접 올림) */
+  async function putToken(t) {
+    const prev = adm.token; adm.token = t;
     try {
-      const a = await get('admin.json'); akey = await adminKey($('#aPw').value, a);
-      adm = await openAdmin(a); $('#aPw').value = '';
-      log(adm.cks ? '입장 코드를 열었습니다. 코드를 누르면 복사되고, 「코드 바꾸기」로 바꿀 수 있습니다.' : '입장 코드를 열었습니다. 코드를 바꾸려면 PC에서 hub.py build·push를 한 번 해 주십시오.'); draw();
-    } catch (_) { akey = null; log('관리 비밀번호가 맞지 않습니다.'); }
+      const af = await ghGet('admin.json'); const a = JSON.parse(af.text); const d = await openAdmin(a);
+      d.token = t; await ghPut('admin.json', await sealAdmin(a, d), '관리 페이지 토큰 넣어 둠', af.sha); adm = d;
+      log('토큰을 관리 비밀번호로 잠가 저장소에 넣어 두었습니다. 다른 기기에서는 토큰을 다시 넣지 않습니다.');
+    } catch (e) { adm.token = prev; throw e; }
+  }
+
+  $('#aPwB').onclick = async () => {
+    const pw = $('#aPw').value, pin = $('#aPinNew').value.trim();
+    if (pin && !/^[A-Za-z0-9]{4,12}$/.test(pin)) { log('PIN은 숫자·영문 4~12자로 정해 주십시오.'); return; }
+    try { await unlock(pw); } catch (_) { akey = null; adm = null; log('관리 비밀번호가 맞지 않습니다.'); return; }
+    if (pin) { await remember(pw, pin); log('이 기기에 PIN을 기억했습니다. 다음부터는 PIN만 넣으면 됩니다.'); }
+    $('#aPw').value = ''; $('#aPinNew').value = '';
   };
   $('#aPw').onkeydown = e => { if (e.key === 'Enter') $('#aPwB').click(); };
-  $('#aTkB').onclick = () => { const v = $('#aTk').value.trim(); if (!v) return; localStorage.setItem(TK, v); $('#aTk').value = ''; log('토큰을 이 기기에 저장했습니다.'); load(); };
-  $('#aTkD').onclick = () => { localStorage.removeItem(TK); log('토큰을 지웠습니다.'); state = null; load(); };
+  $('#aPinNew').onkeydown = e => { if (e.key === 'Enter') $('#aPwB').click(); };
+  $('#aPinB').onclick = async () => {
+    const pin = $('#aPin').value.trim(); if (!pin) return;
+    let pw; try { pw = await recall(pin); } catch (_) {
+      const n = +(localStorage.getItem(PF) || 0) + 1;
+      if (n >= 5) { forget(); log('PIN을 5번 틀려 이 기기의 기억을 지웠습니다. 관리 비밀번호로 다시 여십시오.'); $('#aPinBox').hidden = true; $('#aPwBox').hidden = false; return; }
+      localStorage.setItem(PF, n); log(`PIN이 맞지 않습니다 (${n}/5).`); $('#aPin').select(); return;
+    }
+    localStorage.removeItem(PF); $('#aPin').value = '';
+    try { await unlock(pw); } catch (_) { forget(); log('관리 비밀번호가 바뀌어 기억이 맞지 않습니다. 새 관리 비밀번호로 다시 여십시오.'); $('#aPinBox').hidden = true; $('#aPwBox').hidden = false; }
+  };
+  $('#aPin').onkeydown = e => { if (e.key === 'Enter') $('#aPinB').click(); };
+  $('#aForget').onclick = e => { e.preventDefault(); forget(); log('이 기기의 PIN 기억을 지웠습니다.'); $('#aPinBox').hidden = true; $('#aPwBox').hidden = false; };
+  $('#aTkB').onclick = async () => {
+    const v = $('#aTk').value.trim(); if (!v || !adm) return;
+    try { await putToken(v); $('#aTk').value = ''; afterLogin(); } catch (e) { log('토큰을 넣어 두지 못했습니다(' + e.message + '). 토큰 권한(lectures · Contents 읽기·쓰기)을 확인해 주십시오.'); }
+  };
+  if (localStorage.getItem(PK)) { $('#aPinBox').hidden = false; $('#aPwBox').hidden = true; setTimeout(() => $('#aPin').focus(), 0); }
   await load(); setInterval(() => { if (!document.hidden && !busy && !editing) live().then(p => { pub = p; draw(); }).catch(() => {}); }, 30000);
 })();

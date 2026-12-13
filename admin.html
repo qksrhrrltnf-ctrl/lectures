@@ -8,9 +8,14 @@
   <h1 class="adm-t">관리</h1>
   <p class="adm-lead">강의마다 상태(공개·코드 입장·닫힘·숨김)를 고르거나 입장 코드를 바꾸면 저장소에 바로 적히고, 1분 안에 자료실과 강의 화면이 따라 바뀝니다. 빌드는 필요 없습니다.</p>
   <section class="adm-keys">
-    <div><label for="aPw">관리 비밀번호 <small>입장 코드를 보고 바꾸려면</small></label><div class="lk-row"><input id="aPw" type="password" autocomplete="off"><button id="aPwB">열기</button></div></div>
-    <div><label for="aTk">GitHub 토큰 <small id="aTkS">상태를 바꾸려면 · 이 기기에만 저장</small></label><div class="lk-row"><input id="aTk" type="password" autocomplete="off" placeholder="github_pat_…"><button id="aTkB">저장</button><button class="g" id="aTkD">지우기</button></div>
+    <div id="aPinBox" hidden><label for="aPin">PIN <small>이 기기에 기억된 관리 로그인</small></label><div class="lk-row"><input id="aPin" type="password" inputmode="numeric" maxlength="12" autocomplete="off"><button id="aPinB">열기</button></div>
+      <p class="adm-help">PIN을 5번 틀리면 이 기기의 기억이 지워집니다 · <a href="#" id="aForget">이 기기에서 지우기</a></p></div>
+    <div id="aPwBox"><label for="aPw">관리 비밀번호 <small>이 기기에서 처음 한 번</small></label><div class="lk-row"><input id="aPw" type="password" autocomplete="off"><button id="aPwB">열기</button></div>
+      <div class="lk-row adm-pin"><input id="aPinNew" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="이 기기용 PIN (숫자·영문 4~12자)"></div>
+      <p class="adm-help">PIN을 적어 두면 다음부터 이 기기에서는 PIN만 넣습니다. 여러 사람이 쓰는 PC에서는 비워 두십시오.</p></div>
+    <div id="aTkBox" hidden><label for="aTk">GitHub 토큰 <small>처음 한 번만 · 관리 비밀번호로 잠가 저장소에 넣어 두므로 다른 기기에서는 다시 넣지 않음</small></label><div class="lk-row"><input id="aTk" type="password" autocomplete="off" placeholder="github_pat_…"><button id="aTkB">넣어 두기</button></div>
       <p class="adm-help"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">토큰 만들기 ↗</a> · Repository access: <b>Only select repositories → lectures</b> · Permissions: <b>Contents → Read and write</b> · 기한은 1년</p></div>
+    <div id="aWho" hidden></div>
   </section>
   <section id="aList" class="adm-list"></section>
   <pre class="adm-log" id="aLog"></pre>
